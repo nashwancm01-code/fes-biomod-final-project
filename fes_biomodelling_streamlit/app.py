@@ -1,10 +1,6 @@
 """
-Aplikasi Web Interaktif (Streamlit) — Final Project Biomodeling:
 Simulasi Model Muskuloskeletal Lengan Atas 7-Sendi / 15-Otot & Kontrol FES (PID + CHR)
 beserta Visualisasi 3D Lengan Atas & Pergelangan Tangan.
-
-Seluruh perhitungan fisika, dinamika aktivasi, kurva rekrutmen, persamaan gerak 4-DOF,
-integrator RK4, kontroler PID diskret, CHR tuning, dan kinematika 3D dibangun dari scratch di `src/`.
 """
 
 import csv
@@ -139,7 +135,7 @@ def cached_closed_loop(
 
 
 def _build_csv_bytes(trace_dict: Dict) -> bytes:
-    """Memformat hasil simulasi ke CSV 16 kolom identik format `writetable` MATLAB dosen."""
+    """Memformat hasil simulasi ke CSV 16 kolom identik format `writetable`."""
     buf = io.StringIO()
     writer = csv.writer(buf)
     writer.writerow([
@@ -199,7 +195,7 @@ muscle_idx = st.sidebar.selectbox(
 matlab_compat = st.sidebar.checkbox(
     "Mode Kompatibel MATLAB (`if Velocity <= 0`)",
     value=True,
-    help="Centang agar perilaku blok Velocity-Force sama persis dengan baris 265 `Musculoskeletal.m` dosen.",
+    help="Centang agar perilaku blok Velocity-Force sama persis dengan baris 265 `Musculoskeletal.m`.",
 )
 
 subj_params = get_subject_params(subject_id, dt=0.001)
@@ -211,19 +207,13 @@ st.sidebar.caption(
     f"**dXc:** `{subj_params.d_xc[7]:.3f}` | **dYc:** `{subj_params.d_yc[7]:.3f}`  \n"
     f"**Time Delay:** `{subj_params.dead_time_ms:.0f} ms` (`{subj_params.dead_num}` sampel @ 1 kHz)  \n"
     f"**Tr / Tf:** `{subj_params.tr} s` / `{subj_params.tf} s`"
-)
-st.sidebar.info(
-    "Catatan: Dataset `SubjectParam.m` dari dosen hanya mengisi kurva rekrutmen untuk otot ke-8 (**FCR**). "
-    "Untuk otot selain FCR, nilai rekrutmen = 0 sehingga lengan bergerak akibat torsi pasif & gravitasi saja."
+
 )
 
 # ==============================================================================
 # HEADER UTAMA
 # ==============================================================================
 st.title("Simulasi Model Muskuloskeletal & Kontrol FES Lengan Atas")
-st.caption(
-    "Implementasi *from scratch* dalam Python & Streamlit (Hill-Type Muscle + Lagrange 4-DOF + RK4 + PID-CHR + 3D Kinematics) "
-    "berdasarkan materi kuliah & makalah *Musculoskeletal Model for FES Control*."
 )
 
 tab_recruit, tab_open, tab_pid, tab_3d = st.tabs([
