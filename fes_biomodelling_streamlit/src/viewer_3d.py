@@ -1,20 +1,20 @@
 """
-Komponen Visualisasi 3D Interaktif (HTML5 Canvas murni, tanpa library 3D eksternal).
-Titik-titik anatomi 3D (shoulder, elbow, wrist, palm, hand_tip) dihitung dari scratch
-di Python menggunakan matriks rotasi 3x3 (`forward_kinematics_3d`), lalu diproyeksikan
-secara perspektif ke kanvas HTML5 yang mendukung Play/Pause, scrubbing waktu, dan orbit kamera mouse.
+Komponen Visualisasi 3D Lengan Atas & Tangan Realistis (HTML5 Canvas murni, tanpa library 3D eksternal).
+Merender segmen lengan atas, sendi siku, lengan bawah (+ indikator stimulasi otot FCR),
+sendi pergelangan, telapak tangan 3D, ibu jari, dan 4 jari tangan sebagai mesh balok 3D solid
+dengan Painter's algorithm (depth sorting) dan pencahayaan directional.
 """
 
 import json
-from typing import Dict, List, Sequence
+from typing import Dict, Sequence
 
 
 def build_arm_3d_html(
     frames_data: Sequence[Dict],
-    height_px: int = 540,
-    title: str = "Visualisasi 3D Lengan Atas & Pergelangan Tangan",
+    height_px: int = 560,
+    title: str = "Visualisasi 3D Lengan Atas & Tangan",
 ) -> str:
-    """Menghasilkan kode HTML+JS mandiri untuk merender animasi 3D lengan di Streamlit."""
+    """Menghasilkan komponen HTML+JS 3D solid-mesh mandiri untuk dirender di Streamlit."""
     payload_json = json.dumps(list(frames_data), separators=(",", ":"))
 
     return f"""
@@ -25,10 +25,10 @@ def build_arm_3d_html(
 <style>
   * {{ box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }}
   body {{ margin: 0; padding: 0; background: #0e1117; color: #e6edf3; }}
-  .wrap {{ border: 1px solid #2b3240; border-radius: 10px; overflow: hidden; background: #131822; }}
+  .wrap {{ border: 1px solid #2b3240; border-radius: 10px; overflow: hidden; background: #121923; }}
   .toolbar {{
     display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
-    padding: 10px 14px; background: #1a2130; border-bottom: 1px solid #2b3240;
+    padding: 10px 14px; background: #182232; border-bottom: 1px solid #2b3240;
   }}
   button {{
     background: #2563eb; color: #fff; border: none; border-radius: 6px;
@@ -37,21 +37,21 @@ def build_arm_3d_html(
   button:hover {{ background: #1d4ed8; }}
   button.sec {{ background: #334155; }}
   button.sec:hover {{ background: #475569; }}
-  .slider {{ flex: 1; min-width: 160px; accent-color: #38bdf8; cursor: pointer; }}
+  .slider {{ flex: 1; min-width: 150px; accent-color: #38bdf8; cursor: pointer; }}
   .badge {{ font-size: 12px; color: #cbd5e1; background: #0f172a; padding: 4px 8px; border-radius: 6px; border: 1px solid #334155; }}
   select {{ background: #0f172a; color: #e2e8f0; border: 1px solid #334155; border-radius: 6px; padding: 4px 8px; font-size: 12px; }}
-  .canvas-box {{ position: relative; width: 100%; height: {height_px - 60}px; cursor: grab; }}
+  .canvas-box {{ position: relative; width: 100%; height: {height_px - 58}px; cursor: grab; }}
   .canvas-box:active {{ cursor: grabbing; }}
   canvas {{ width: 100%; height: 100%; display: block; }}
   .hud {{
     position: absolute; top: 12px; left: 12px; pointer-events: none;
-    background: rgba(15, 23, 42, 0.82); border: 1px solid #334155; border-radius: 8px;
+    background: rgba(15, 23, 42, 0.84); border: 1px solid #334155; border-radius: 8px;
     padding: 10px 12px; font-size: 12px; line-height: 1.55; backdrop-filter: blur(4px);
   }}
   .hud b {{ color: #38bdf8; }}
   .hint {{
     position: absolute; bottom: 10px; right: 12px; pointer-events: none;
-    font-size: 11px; color: #94a3b8; background: rgba(15,23,42,0.7); padding: 4px 8px; border-radius: 6px;
+    font-size: 11px; color: #94a3b8; background: rgba(15,23,42,0.72); padding: 4px 8px; border-radius: 6px;
   }}
 </style>
 </head>
@@ -73,7 +73,7 @@ def build_arm_3d_html(
   <div class="canvas-box" id="canvasBox">
     <canvas id="armCanvas"></canvas>
     <div class="hud" id="hudBox"></div>
-    <div class="hint">Drag mouse untuk putar kamera 3D &bull; Scroll untuk zoom</div>
+    <div class="hint">Drag mouse: putar 3D &bull; Scroll: zoom</div>
   </div>
 </div>
 
@@ -92,16 +92,34 @@ const canvasBox = document.getElementById("canvasBox");
 slider.max = Math.max(0, FRAMES.length - 1);
 let frameIdx = 0;
 let playing = FRAMES.length > 1;
-let yaw = 0.65;
-let pitch = 0.35;
-let zoom = 1.05;
+let yaw = 0.72;
+let pitch = 0.28;
+let zoom = 1.08;
 let lastTs = null;
+
+// Hitung pusat adegan & posisi lantai otomatis agar pas di posisi siku 0 deg maupun 90 deg
+let SCENE_CENTER = [0.12, 0.0, -0.25];
+let FLOOR_Z = -0.45;
+if (FRAMES.length > 0) {{
+  let minZ = 1e9, sx = 0, sy = 0, sz = 0;
+  for (const f of FRAMES) {{
+    for (const p of [f.shoulder, f.elbow, f.wrist, f.hand_tip]) {{
+      if (p[2] < minZ) minZ = p[2];
+    }}
+    sx += (f.elbow[0] + f.wrist[0]) * 0.5;
+    sy += (f.elbow[1] + f.wrist[1]) * 0.5;
+    sz += (f.elbow[2] + f.wrist[2]) * 0.5;
+  }}
+  const n = FRAMES.length;
+  SCENE_CENTER = [sx / n, sy / n, sz / n];
+  FLOOR_Z = minZ - 0.06;
+}}
 
 function resize() {{
   const rect = canvasBox.getBoundingClientRect();
   const dpr = window.devicePixelRatio || 1;
   canvas.width = Math.max(300, Math.floor(rect.width * dpr));
-  canvas.height = Math.max(240, Math.floor(rect.height * dpr));
+  canvas.height = Math.max(260, Math.floor(rect.height * dpr));
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }}
 window.addEventListener("resize", () => {{ resize(); draw(); }});
@@ -112,13 +130,13 @@ window.addEventListener("mouseup", () => {{ dragging = false; }});
 window.addEventListener("mousemove", e => {{
   if (!dragging) return;
   yaw += (e.clientX - lastX) * 0.008;
-  pitch = Math.max(-1.35, Math.min(1.35, pitch + (e.clientY - lastY) * 0.008));
+  pitch = Math.max(-1.4, Math.min(1.4, pitch + (e.clientY - lastY) * 0.008));
   lastX = e.clientX; lastY = e.clientY;
   draw();
 }});
 canvasBox.addEventListener("wheel", e => {{
   e.preventDefault();
-  zoom = Math.max(0.5, Math.min(2.5, zoom * (e.deltaY > 0 ? 0.92 : 1.08)));
+  zoom = Math.max(0.45, Math.min(2.8, zoom * (e.deltaY > 0 ? 0.92 : 1.08)));
   draw();
 }}, {{ passive: false }});
 
@@ -127,40 +145,118 @@ playBtn.addEventListener("click", () => {{
   playing = !playing;
   playBtn.textContent = playing ? "Pause" : "Play";
 }});
-resetBtn.addEventListener("click", () => {{ yaw = 0.65; pitch = 0.35; zoom = 1.05; draw(); }});
+resetBtn.addEventListener("click", () => {{ yaw = 0.72; pitch = 0.28; zoom = 1.08; draw(); }});
 slider.addEventListener("input", () => {{
   frameIdx = parseInt(slider.value, 10) || 0;
   draw();
 }});
 
-// Proyeksi 3D -> 2D murni (Euler kamera: Yaw di sumbu Z, Pitch di sumbu X)
-function project(pt) {{
-  // Center scene di sekitar siku/lengan bawah agar nyaman dilihat
-  const cx = 0.14, cy = 0.0, cz = -0.22;
-  const x = pt[0] - cx, y = pt[1] - cy, z = pt[2] - cz;
+// --- Utilitas Vektor 3D ---
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const mul = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [
+  a[1] * b[2] - a[2] * b[1],
+  a[2] * b[0] - a[0] * b[2],
+  a[0] * b[1] - a[1] * b[0],
+];
+function norm(v) {{
+  const l = Math.hypot(v[0], v[1], v[2]) || 1.0;
+  return [v[0] / l, v[1] / l, v[2] / l];
+}}
+function rotAroundAxis(v, axis, ang) {{
+  const k = norm(axis);
+  const c = Math.cos(ang), s = Math.sin(ang);
+  const kdv = dot(k, v);
+  const kxv = cross(k, v);
+  return [
+    v[0] * c + kxv[0] * s + k[0] * kdv * (1 - c),
+    v[1] * c + kxv[1] * s + k[1] * kdv * (1 - c),
+    v[2] * c + kxv[2] * s + k[2] * kdv * (1 - c),
+  ];
+}}
 
-  const cyaw = Math.cos(yaw), syaw = Math.sin(yaw);
+function transformCam(pt) {{
+  const x = pt[0] - SCENE_CENTER[0];
+  const y = pt[1] - SCENE_CENTER[1];
+  const z = pt[2] - SCENE_CENTER[2];
+  const cy = Math.cos(yaw), sy = Math.sin(yaw);
   const cp = Math.cos(pitch), sp = Math.sin(pitch);
 
-  const x1 = cyaw * x - syaw * y;
-  const y1 = syaw * x + cyaw * y;
+  const x1 = cy * x - sy * y;
+  const y1 = sy * x + cy * y;
   const z1 = z;
 
   const y2 = cp * y1 - sp * z1;
   const z2 = sp * y1 + cp * z1;
+  return [x1, y2, z2];
+}}
 
-  const dist = 1.55;
-  const persp = dist / Math.max(0.35, dist - y2);
+function projectCam(camPt) {{
+  const dist = 1.65;
+  const persp = dist / Math.max(0.30, dist - camPt[1]);
   const w = canvasBox.clientWidth;
   const h = canvasBox.clientHeight;
-  const scale = Math.min(w, h) * 0.85 * zoom * persp;
-  return [w * 0.5 + x1 * scale, h * 0.52 - z2 * scale, y2, persp];
+  const scale = Math.min(w, h) * 0.88 * zoom * persp;
+  return [w * 0.5 + camPt[0] * scale, h * 0.52 - camPt[2] * scale, camPt[1]];
+}}
+
+const LIGHT_DIR = norm([0.45, -0.55, 0.70]);
+
+function shadeHex(rgb, factor) {{
+  const r = Math.min(255, Math.max(0, Math.round(rgb[0] * factor)));
+  const g = Math.min(255, Math.max(0, Math.round(rgb[1] * factor)));
+  const b = Math.min(255, Math.max(0, Math.round(rgb[2] * factor)));
+  return `rgb(${{r}},${{g}},${{b}})`;
+}}
+
+// Membuat mesh balok 3D ter-orientasi dari titik pangkal `origin` sepanjang `axisZ`
+// dengan lebar `wX` (searah axisX), `wY` (searah axisY), dan taper ujung `taper`
+function pushPrismFaces(faceList, origin, axisX, axisY, axisZ, len, wX0, wY0, wX1, wY1, baseRgb, strokeRgb) {{
+  const makeRing = (zOff, hx, hy) => [
+    add(add(origin, mul(axisZ, zOff)), add(mul(axisX, -hx), mul(axisY, -hy))),
+    add(add(origin, mul(axisZ, zOff)), add(mul(axisX,  hx), mul(axisY, -hy))),
+    add(add(origin, mul(axisZ, zOff)), add(mul(axisX,  hx), mul(axisY,  hy))),
+    add(add(origin, mul(axisZ, zOff)), add(mul(axisX, -hx), mul(axisY,  hy))),
+  ];
+  const b = makeRing(0.0, wX0 * 0.5, wY0 * 0.5);
+  const t = makeRing(len, wX1 * 0.5, wY1 * 0.5);
+
+  const quads = [
+    [b[3], b[2], b[1], b[0]], // pangkal (-Z)
+    [t[0], t[1], t[2], t[3]], // ujung (+Z)
+    [b[0], b[1], t[1], t[0]], // sisi -Y
+    [b[1], b[2], t[2], t[1]], // sisi +X
+    [b[2], b[3], t[3], t[2]], // sisi +Y
+    [b[3], b[0], t[0], t[3]], // sisi -X
+  ];
+
+  for (const q of quads) {{
+    const e1 = sub(q[1], q[0]);
+    const e2 = sub(q[2], q[0]);
+    const nWorld = norm(cross(e1, e2));
+    const nCam = transformCam(add(SCENE_CENTER, nWorld));
+    const cPts = q.map(transformCam);
+    const depth = (cPts[0][1] + cPts[1][1] + cPts[2][1] + cPts[3][1]) * 0.25;
+    // Cahaya ambient + diffuse dua arah supaya sisi belakang tetap terbaca jelas
+    const diff = Math.max(0, dot(nWorld, LIGHT_DIR));
+    const rim = Math.max(0, -nWorld[2]) * 0.14;
+    const shade = 0.44 + 0.56 * diff + rim;
+    faceList.push({{
+      pts: cPts.map(projectCam),
+      depth,
+      fill: shadeHex(baseRgb, shade),
+      stroke: strokeRgb || shadeHex(baseRgb, Math.max(0.28, shade * 0.72)),
+    }});
+  }}
 }}
 
 function drawLine3D(a, b, color, width) {{
-  const pa = project(a), pb = project(b);
+  const pa = projectCam(transformCam(a));
+  const pb = projectCam(transformCam(b));
   ctx.strokeStyle = color;
-  ctx.lineWidth = width * ((pa[3] + pb[3]) * 0.5);
+  ctx.lineWidth = width;
   ctx.lineCap = "round";
   ctx.beginPath();
   ctx.moveTo(pa[0], pa[1]);
@@ -168,37 +264,17 @@ function drawLine3D(a, b, color, width) {{
   ctx.stroke();
 }}
 
-function drawJoint(pt, r, color, label) {{
-  const p = project(pt);
-  const rad = Math.max(3, r * p[3]);
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.arc(p[0], p[1], rad, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = "#0f172a";
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-  if (label) {{
-    ctx.fillStyle = "#cbd5e1";
-    ctx.font = "11px system-ui, sans-serif";
-    ctx.fillText(label, p[0] + rad + 5, p[1] + 4);
-  }}
-}}
-
 function drawGrid() {{
-  const zFloor = -0.36;
-  ctx.lineWidth = 1;
-  for (let g = -0.3; g <= 0.61; g += 0.1) {{
-    drawLine3D([g, -0.3, zFloor], [g, 0.3, zFloor], "#1e293b", 1);
+  const cx = Math.round(SCENE_CENTER[0] * 10) / 10;
+  const cy = Math.round(SCENE_CENTER[1] * 10) / 10;
+  for (let g = -0.35; g <= 0.36; g += 0.1) {{
+    drawLine3D([cx + g, cy - 0.35, FLOOR_Z], [cx + g, cy + 0.35, FLOOR_Z], "rgba(148,163,184,0.16)", 1);
+    drawLine3D([cx - 0.35, cy + g, FLOOR_Z], [cx + 0.35, cy + g, FLOOR_Z], "rgba(148,163,184,0.16)", 1);
   }}
-  for (let g = -0.3; g <= 0.31; g += 0.1) {{
-    drawLine3D([-0.3, g, zFloor], [0.6, g, zFloor], "#1e293b", 1);
-  }}
-  // Sumbu koordinat di sudut lantai
-  const o = [-0.25, -0.25, zFloor];
-  drawLine3D(o, [-0.15, -0.25, zFloor], "#ef4444", 2); // +X
-  drawLine3D(o, [-0.25, -0.15, zFloor], "#22c55e", 2); // +Y
-  drawLine3D(o, [-0.25, -0.25, zFloor + 0.1], "#3b82f6", 2); // +Z
+  const o = [cx - 0.30, cy - 0.30, FLOOR_Z];
+  drawLine3D(o, [o[0] + 0.08, o[1], o[2]], "#ef4444", 2);
+  drawLine3D(o, [o[0], o[1] + 0.08, o[2]], "#22c55e", 2);
+  drawLine3D(o, [o[0], o[1], o[2] + 0.08], "#3b82f6", 2);
 }}
 
 function draw() {{
@@ -207,62 +283,143 @@ function draw() {{
   const w = canvasBox.clientWidth, h = canvasBox.clientHeight;
   ctx.clearRect(0, 0, w, h);
 
-  // Background gradient halus
-  const grad = ctx.createRadialGradient(w * 0.5, h * 0.45, 20, w * 0.5, h * 0.5, Math.max(w, h) * 0.7);
-  grad.addColorStop(0, "#172033");
-  grad.addColorStop(1, "#0d1118");
+  const grad = ctx.createRadialGradient(w * 0.5, h * 0.42, 20, w * 0.5, h * 0.5, Math.max(w, h) * 0.72);
+  grad.addColorStop(0, "#1a2436");
+  grad.addColorStop(1, "#0f1520");
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
 
   drawGrid();
 
-  // Garis bayangan vertikal dari bahu/siku/tangan ke lantai
-  drawLine3D(f.elbow, [f.elbow[0], f.elbow[1], -0.36], "rgba(148,163,184,0.18)", 1);
-  drawLine3D(f.wrist, [f.wrist[0], f.wrist[1], -0.36], "rgba(148,163,184,0.18)", 1);
+  // Rekonstruksi basis ortonormal tiap segmen dari posisi sendi & sudut sendi 5
+  const shoulder = f.shoulder;
+  const elbow = f.elbow;
+  const wrist = f.wrist;
+  const handTip = f.hand_tip;
+  const pq = f.palm_quad; // [ulnar_base, radial_base, radial_tip, ulnar_tip]
 
-  // Lengan atas (Shoulder -> Elbow)
-  drawLine3D(f.shoulder, f.elbow, "#475569", 18);
-  drawLine3D(f.shoulder, f.elbow, "#94a3b8", 8);
+  // 1. Basis Lengan Atas
+  const uaVec = sub(elbow, shoulder);
+  const uaLen = Math.hypot(uaVec[0], uaVec[1], uaVec[2]) || 0.305;
+  const uaZ = norm(uaVec);
+  const uaY = [0, 1, 0];
+  const uaX = norm(cross(uaZ, uaY));
 
-  // Lengan bawah (Elbow -> Wrist) - warna menyala mengikuti intensitas stimulasi FCR
-  const stimGlow = Math.min(1, Math.max(0, f.stim || 0));
-  const forearmColor = `rgb(${{Math.round(56 + stimGlow * 190)}}, ${{Math.round(189 - stimGlow * 70)}}, ${{Math.round(248 - stimGlow * 160)}})`;
-  drawLine3D(f.elbow, f.wrist, "#1e3a5f", 14);
-  drawLine3D(f.elbow, f.wrist, forearmColor, 7);
+  // 2. Basis Lengan Bawah (diputar pronasi/supinasi sebesar deg5)
+  const faVec = sub(wrist, elbow);
+  const faLen = Math.hypot(faVec[0], faVec[1], faVec[2]) || 0.265;
+  const faZ = norm(faVec);
+  const faY0 = [0, 1, 0];
+  const faX0 = norm(cross(faZ, faY0));
+  const r5 = (f.deg5 || 0) * Math.PI / 180.0;
+  const faX = add(mul(faX0, Math.cos(r5)), mul(faY0, Math.sin(r5)));
+  const faY = add(mul(faX0, -Math.sin(r5)), mul(faY0, Math.cos(r5)));
 
-  // Telapak tangan 3D (Palm Quad)
-  const pq = f.palm_quad.map(project);
-  ctx.fillStyle = "rgba(245, 158, 11, 0.35)";
-  ctx.strokeStyle = "#fbbf24";
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(pq[0][0], pq[0][1]);
-  ctx.lineTo(pq[1][0], pq[1][1]);
-  ctx.lineTo(pq[2][0], pq[2][1]);
-  ctx.lineTo(pq[3][0], pq[3][1]);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
+  // 3. Basis Tangan (langsung dari wrist, handTip, dan palm_quad)
+  const hZ = norm(sub(handTip, wrist));
+  const hY = norm(sub(pq[1], pq[0])); // arah ulnar -> radial (jempol)
+  const hX = norm(cross(hZ, hY));     // arah fleksi palmar (+hX)
 
-  // Garis pusat tangan (Wrist -> Hand Tip)
-  drawLine3D(f.wrist, f.hand_tip, "#fbbf24", 5);
+  const faces = [];
+  const stim = Math.min(1, Math.max(0, f.stim || 0));
 
-  // Titik Sendi
-  drawJoint(f.shoulder, 9, "#64748b", "Shoulder");
-  drawJoint(f.elbow, 8, "#38bdf8", "Elbow");
-  drawJoint(f.wrist, 7, "#f59e0b", "Wrist");
-  drawJoint(f.hand_tip, 4.5, "#fde68a", "Hand");
+  // --- Segmen 1: Lengan Atas (Upper Arm) ---
+  pushPrismFaces(faces, shoulder, uaX, uaY, uaZ, uaLen, 0.072, 0.072, 0.062, 0.062, [88, 120, 146]);
+
+  // --- Sendi Siku (Elbow Collar) ---
+  const elbowStart = add(elbow, mul(faZ, -0.024));
+  pushPrismFaces(faces, elbowStart, faX, faY, faZ, 0.048, 0.068, 0.068, 0.068, 0.068, [202, 82, 52]);
+
+  // --- Segmen 2: Lengan Bawah (Forearm) + Pad Elektroda/Otot FCR ---
+  pushPrismFaces(faces, elbow, faX, faY, faZ, faLen, 0.060, 0.056, 0.042, 0.048, [100, 134, 160]);
+  // Indikator otot FCR di sisi palmar-radial lengan bawah (menyala oranye-merah saat stimulasi naik)
+  const fcrOrigin = add(add(elbow, mul(faZ, faLen * 0.22)), add(mul(faX, 0.022), mul(faY, 0.006)));
+  const fcrRgb = [Math.round(70 + stim * 180), Math.round(135 - stim * 60), Math.round(170 - stim * 130)];
+  pushPrismFaces(faces, fcrOrigin, faX, faY, faZ, faLen * 0.50, 0.016, 0.022, 0.012, 0.018, fcrRgb);
+
+  // --- Sendi Pergelangan Tangan (Wrist Block) ---
+  const wristStart = add(wrist, mul(hZ, -0.014));
+  pushPrismFaces(faces, wristStart, hX, hY, hZ, 0.028, 0.028, 0.052, 0.026, 0.054, [224, 122, 56]);
+
+  // --- Telapak Tangan 3D (Palm) ---
+  const palmLen = 0.084;
+  const skinBase = [212, 163, 118];
+  const skinFinger = [224, 178, 136];
+  pushPrismFaces(faces, wrist, hX, hY, hZ, palmLen, 0.021, 0.072, 0.018, 0.076, skinBase);
+
+  // --- 4 Jari Tangan 3D (Telunjuk, Tengah, Manis, Kelingking) ---
+  // Posisi lateral Y (radial + ke ulnar -) dan panjang masing-masing jari
+  const fingerSpecs = [
+    {{ yOff:  0.026, prox: 0.040, dist: 0.032, w: 0.0155, spread:  0.05 }}, // Telunjuk
+    {{ yOff:  0.009, prox: 0.044, dist: 0.035, w: 0.0160, spread:  0.01 }}, // Tengah
+    {{ yOff: -0.009, prox: 0.041, dist: 0.032, w: 0.0150, spread: -0.02 }}, // Manis
+    {{ yOff: -0.026, prox: 0.032, dist: 0.025, w: 0.0130, spread: -0.06 }}, // Kelingking
+  ];
+  for (const fg of fingerSpecs) {{
+    const knuckle = add(add(wrist, mul(hZ, palmLen - 0.004)), mul(hY, fg.yOff));
+    // Sedikit menekuk alami ke arah palmar (+hX) saat santai/kontraksi
+    const curl1 = 0.14 + stim * 0.18;
+    let fZ1 = rotAroundAxis(hZ, hY, -curl1);
+    fZ1 = norm(rotAroundAxis(fZ1, hX, fg.spread));
+    const fX1 = norm(cross(fZ1, hY));
+    pushPrismFaces(faces, knuckle, fX1, hY, fZ1, fg.prox, fg.w * 0.92, fg.w, fg.w * 0.80, fg.w * 0.88, skinFinger);
+
+    const midJoint = add(knuckle, mul(fZ1, fg.prox - 0.002));
+    const curl2 = curl1 + 0.24 + stim * 0.20;
+    let fZ2 = rotAroundAxis(hZ, hY, -curl2);
+    fZ2 = norm(rotAroundAxis(fZ2, hX, fg.spread));
+    const fX2 = norm(cross(fZ2, hY));
+    pushPrismFaces(faces, midJoint, fX2, hY, fZ2, fg.dist, fg.w * 0.78, fg.w * 0.85, fg.w * 0.62, fg.w * 0.70, skinFinger);
+  }}
+
+  // --- Ibu Jari 3D (Thumb) di sisi radial (+hY) ---
+  const thumbBase = add(add(wrist, mul(hZ, 0.020)), add(mul(hY, 0.034), mul(hX, 0.005)));
+  let thZ1 = norm(rotAroundAxis(hZ, hX, 0.56));      // membuka ke arah radial (+hY)
+  thZ1 = norm(rotAroundAxis(thZ1, hY, -0.28));       // sedikit mengarah ke sisi telapak (+hX)
+  const thY1 = norm(cross(hX, thZ1));
+  const thX1 = norm(cross(thZ1, thY1));
+  pushPrismFaces(faces, thumbBase, thX1, thY1, thZ1, 0.036, 0.017, 0.018, 0.015, 0.016, skinBase);
+
+  const thumbMid = add(thumbBase, mul(thZ1, 0.034));
+  const thZ2 = norm(rotAroundAxis(thZ1, thY1, -(0.24 + stim * 0.12)));
+  const thX2 = norm(cross(thZ2, thY1));
+  pushPrismFaces(faces, thumbMid, thX2, thY1, thZ2, 0.028, 0.015, 0.015, 0.012, 0.012, skinFinger);
+
+  // Urutkan seluruh poligon dari paling jauh ke paling dekat (Painter's Algorithm)
+  faces.sort((a, b) => a.depth - b.depth);
+  for (const fc of faces) {{
+    const p = fc.pts;
+    ctx.fillStyle = fc.fill;
+    ctx.strokeStyle = fc.stroke;
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.moveTo(p[0][0], p[0][1]);
+    ctx.lineTo(p[1][0], p[1][1]);
+    ctx.lineTo(p[2][0], p[2][1]);
+    ctx.lineTo(p[3][0], p[3][1]);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }}
+
+  // Garis bayangan halus target PID di pergelangan jika ada
+  if (f.target_deg !== null && f.target_deg !== undefined) {{
+    const deltaRad = ((f.target_deg - f.deg6) * Math.PI) / 180.0;
+    const tgtDir = norm(rotAroundAxis(hZ, hY, -deltaRad));
+    const tgtTip = add(wrist, mul(tgtDir, 0.165));
+    drawLine3D(wrist, tgtTip, "rgba(56, 189, 248, 0.75)", 2.2);
+  }}
 
   // Update HUD & Badge
   timeBadge.textContent = `t = ${{f.t.toFixed(2)}} s`;
   slider.value = frameIdx;
   const tgtLine = (f.target_deg !== null && f.target_deg !== undefined)
-    ? `<br/>Target Wrist: <b>${{f.target_deg.toFixed(1)}}&deg;</b>` : "";
+    ? `<br/>Target Wrist: <b>${{f.target_deg.toFixed(1)}}&deg;</b> <span style="color:#38bdf8;">(garis biru)</span>` : "";
   hudBox.innerHTML =
     `<b>{title}</b><br/>` +
     `Wrist Dorsi/Palmar (J6): <b>${{f.deg6.toFixed(2)}}&deg;</b>` + tgtLine +
     `<br/>Elbow (J4): <b>${{f.deg4.toFixed(1)}}&deg;</b> &bull; Forearm (J5): <b>${{f.deg5.toFixed(1)}}&deg;</b> &bull; Radial/Ulnar (J7): <b>${{f.deg7.toFixed(1)}}&deg;</b>` +
-    `<br/>Stimulasi FES (u): <b>${{(f.stim || 0).toFixed(3)}}</b>`;
+    `<br/>Stimulasi FES u(t): <b>${{(f.stim || 0).toFixed(3)}}</b>`;
   playBtn.textContent = playing ? "Pause" : "Play";
 }}
 
