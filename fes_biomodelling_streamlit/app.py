@@ -295,7 +295,12 @@ with tab_recruit:
             alt.Chart(df_long)
             .mark_line(strokeWidth=2.6)
             .encode(
-                x=alt.X("u:Q", title="Normalized Stimulation Intensity (u)", scale=alt.Scale(domain=[0, 1.12])),
+                x=alt.X(
+                    "u:Q",
+                    title="Normalized Stimulation Intensity (u)",
+                    scale=alt.Scale(domain=[0, 1.12]),
+                    axis=alt.Axis(values=[0.0, 0.2, 0.4, 0.6, 0.8, 1.0]),
+                ),
                 y=alt.Y("s_u:Q", title="Normalized Muscle Recruitment s(u)"),
                 color=alt.Color("Subjek:N", scale=color_scale, legend=alt.Legend(orient="top-left")),
                 strokeDash=alt.StrokeDash("Subjek:N", scale=dash_scale, legend=None),
@@ -341,7 +346,7 @@ with tab_recruit:
 
         chart_rec = (
             (lines + end_dots + end_labels + hover_dots + hover_rule)
-            .properties(height=360, title="Karakteristik Rekrutmen Otot FES (Arahkan kursor untuk lihat angka titik)")
+            .properties(height=360)
         )
         st.altair_chart(chart_rec, use_container_width=True)
 
