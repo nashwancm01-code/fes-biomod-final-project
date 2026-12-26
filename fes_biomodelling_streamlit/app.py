@@ -51,6 +51,8 @@ def _trace_to_dict(trace) -> Dict:
         "rad_joints": trace.rad_joints,
         "deg_joints": trace.deg_joints,
         "wrist_deg": trace.wrist_deg,
+        "wrist_active_torque": trace.wrist_active_torque,
+        "wrist_passive_torque": trace.wrist_passive_torque,
     }
 
 
@@ -170,6 +172,8 @@ def _build_3d_frames(
     frames: List[Dict] = []
     offset_rad = math.radians(elbow_offset_deg)
     n = len(trace_dict["time_s"])
+    act_tor = trace_dict.get("wrist_active_torque", [])
+    pas_tor = trace_dict.get("wrist_passive_torque", [])
     for idx in range(0, n, step_stride):
         rads = trace_dict["rad_joints"][idx]
         degs = trace_dict["deg_joints"][idx]
@@ -182,6 +186,8 @@ def _build_3d_frames(
             "deg6": round(degs[5], 2),
             "deg7": round(degs[6], 2),
             "target_deg": round(trace_dict["target_deg"][idx], 2) if include_target else None,
+            "active_t": round(act_tor[idx], 4) if idx < len(act_tor) else 0.0,
+            "passive_t": round(pas_tor[idx], 4) if idx < len(pas_tor) else 0.0,
             "shoulder": [round(v, 4) for v in fk["shoulder"]],
             "elbow": [round(v, 4) for v in fk["elbow"]],
             "wrist": [round(v, 4) for v in fk["wrist"]],
@@ -485,20 +491,22 @@ with tab_3d:
             "deg6": j6_deg,
             "deg7": j7_deg,
             "target_deg": None,
+            "active_t": 0.0,
+            "passive_t": 0.0,
             "shoulder": [round(v, 4) for v in fk_manual["shoulder"]],
             "elbow": [round(v, 4) for v in fk_manual["elbow"]],
             "wrist": [round(v, 4) for v in fk_manual["wrist"]],
             "hand_tip": [round(v, 4) for v in fk_manual["hand_tip"]],
             "palm_quad": [[round(v, 4) for v in pt] for pt in fk_manual["palm_quad"]],
         }]
-        html_3d = build_arm_3d_html(frames_3d, height_px=540, title="Kontrol Sendi Manual 7-DOF")
+        html_3d = build_arm_3d_html(frames_3d, height_px=600, title="Kontrol Sendi Manual 7-DOF")
     elif source_opt == "Closed-Loop PID":
         trace_src = st.session_state.get("last_closed_trace", cl_trace)
         frames_3d = _build_3d_frames(trace_src, include_target=True, step_stride=25, elbow_offset_deg=elbow_pose_deg)
-        html_3d = build_arm_3d_html(frames_3d, height_px=540, title=f"Animasi 3D Closed-Loop PID — Subjek {subject_id}")
+        html_3d = build_arm_3d_html(frames_3d, height_px=600, title=f"Animasi 3D Closed-Loop PID — Subjek {subject_id}")
     else:
         trace_src = st.session_state.get("last_open_trace", ol_trace)
         frames_3d = _build_3d_frames(trace_src, include_target=False, step_stride=30, elbow_offset_deg=elbow_pose_deg)
-        html_3d = build_arm_3d_html(frames_3d, height_px=540, title=f"Animasi 3D Open-Loop {ol_mode} — Subjek {subject_id}")
+        html_3d = build_arm_3d_html(frames_3d, height_px=600, title=f"Animasi 3D Open-Loop {ol_mode} — Subjek {subject_id}")
 
-    components.html(html_3d, height=555, scrolling=False)
+    components.html(html_3d, height=615, scrolling=False)
