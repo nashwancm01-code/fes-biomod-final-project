@@ -29,6 +29,8 @@ class SimulationTrace:
     activation_target: List[float]
     rad_joints: List[List[float]]  # shape: [N][7]
     deg_joints: List[List[float]]  # shape: [N][7]
+    wrist_active_torque: List[float]
+    wrist_passive_torque: List[float]
 
     @property
     def wrist_deg(self) -> List[float]:
@@ -70,6 +72,8 @@ def _run_plant_loop(
     act_target: List[float] = []
     rad_joints: List[List[float]] = []
     deg_joints: List[List[float]] = []
+    wrist_active_torque: List[float] = []
+    wrist_passive_torque: List[float] = []
 
     count = 0
     uu = 0.0
@@ -121,6 +125,8 @@ def _run_plant_loop(
         act_target.append(res.activation[muscle_index_1based - 1])
         rad_joints.append(list(res.rad))
         deg_joints.append([r * rad_to_deg for r in res.rad])
+        wrist_active_torque.append(res.active_torque[5])
+        wrist_passive_torque.append(res.passive_torque[5])
 
         count += 1
 
@@ -131,6 +137,8 @@ def _run_plant_loop(
         activation_target=act_target,
         rad_joints=rad_joints,
         deg_joints=deg_joints,
+        wrist_active_torque=wrist_active_torque,
+        wrist_passive_torque=wrist_passive_torque,
     )
 
 
