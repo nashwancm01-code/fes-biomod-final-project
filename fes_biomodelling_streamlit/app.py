@@ -9,6 +9,7 @@ import math
 from pathlib import Path
 from typing import Dict, List
 
+import altair as alt
 import matplotlib.pyplot as plt
 import pandas as pd
 import streamlit as st
@@ -253,27 +254,105 @@ tab_recruit, tab_open, tab_pid, tab_3d = st.tabs([
 # TAB 1: KURVA REKRUTMEN & ANATOMI MODEL
 # ==============================================================================
 with tab_recruit:
-    col_left, col_right = st.columns([1.2, 1.0])
+    col_left, col_right = st.columns([1.25, 1.0])
     with col_left:
         st.subheader(f"Kurva Rekrutmen Statis — {subj_params.label}")
-        u_grid = [i / 200.0 for i in range(201)]
-        s_selected = [recruitment_curve(subj_params, FCR_INDEX_1BASED, u)[7] for u in u_grid]
-        s_s1 = [recruitment_curve(get_subject_params(1), FCR_INDEX_1BASED, u)[7] for u in u_grid]
-        s_as6 = [recruitment_curve(get_subject_params(16), FCR_INDEX_1BASED, u)[7] for u in u_grid]
+        u_grid = [round(i / 100.0, 2) for i in range(101)]
+        s_selected = [round(recruitment_curve(subj_params, FCR_INDEX_1BASED, u)[7], 4) for u in u_grid]
 
-        fig, ax = plt.subplots(figsize=(7, 4.2))
-        ax.plot(u_grid, s_selected, label=f"Terpilih: S{subject_id}", linewidth=2.5, color="#2563eb")
+        sel_col = f"Terpilih (S{subject_id})"
+        data_dict: Dict[str, List[float]] = {"u": u_grid, sel_col: s_selected}
+        series_cols = [sel_col]
+        color_domain = [sel_col]
+        color_range = ["#2563eb"]
+        dash_range: List[List[int]] = [[1, 0]]
+
         if subject_id != 1:
-            ax.plot(u_grid, s_s1, "--", label="S1 (Sehat)", alpha=0.75, color="#16a34a")
+            s1_params = get_subject_params(1)
+            data_dict["S1 (Sehat)"] = [round(recruitment_curve(s1_params, FCR_INDEX_1BASED, u)[7], 4) for u in u_grid]
+            series_cols.append("S1 (Sehat)")
+            color_domain.append("S1 (Sehat)")
+            color_range.append("#16a34a")
+            dash_range.append([6, 4])
         if subject_id != 16:
-            ax.plot(u_grid, s_as6, ":", label="AS6 (Hemiplegic)", alpha=0.85, color="#dc2626")
-        ax.set_xlabel("Normalized Stimulation Intensity (u)")
-        ax.set_ylabel("Normalized Muscle Recruitment s(u)")
-        ax.set_title("Karakteristik Rekrutmen Otot FES")
-        ax.grid(True, linestyle="--", alpha=0.4)
-        ax.legend()
-        st.pyplot(fig)
-        plt.close(fig)
+            as6_params = get_subject_params(16)
+            data_dict["AS6 (Hemiplegic)"] = [round(recruitment_curve(as6_params, FCR_INDEX_1BASED, u)[7], 4) for u in u_grid]
+            series_cols.append("AS6 (Hemiplegic)")
+            color_domain.append("AS6 (Hemiplegic)")
+            color_range.append("#dc2626")
+            dash_range.append([2, 3])
+
+        df_rec = pd.DataFrame(data_dict)
+        df_long = df_rec.melt(id_vars="u", value_vars=series_cols, var_name="Subjek", value_name="s_u")
+        df_end = df_long[df_long["u"] == 1.0].copy()
+        df_end["label_txt"] = df_end["s_u"].map(lambda v: f"{v:.3f}")
+
+        hover = alt.selection_point(fields=["u"], nearest=True, on="pointerover", empty=False)
+        color_scale = alt.Scale(domain=color_domain, range=color_range)
+        dash_scale = alt.Scale(domain=color_domain, range=dash_range)
+
+        lines = (
+            alt.Chart(df_long)
+            .mark_line(strokeWidth=2.6)
+            .encode(
+                x=alt.X("u:Q", title="Normalized Stimulation Intensity (u)", scale=alt.Scale(domain=[0, 1.12])),
+                y=alt.Y("s_u:Q", title="Normalized Muscle Recruitment s(u)"),
+                color=alt.Color("Subjek:N", scale=color_scale, legend=alt.Legend(orient="top-left")),
+                strokeDash=alt.StrokeDash("Subjek:N", scale=dash_scale, legend=None),
+            )
+        )
+
+        end_dots = (
+            alt.Chart(df_end)
+            .mark_circle(size=55)
+            .encode(x="u:Q", y="s_u:Q", color=alt.Color("Subjek:N", scale=color_scale, legend=None))
+        )
+
+        end_labels = (
+            alt.Chart(df_end)
+            .mark_text(align="left", dx=7, fontSize=11, fontWeight="bold")
+            .encode(x="u:Q", y="s_u:Q", text="label_txt:N", color=alt.Color("Subjek:N", scale=color_scale, legend=None))
+        )
+
+        hover_dots = (
+            alt.Chart(df_long)
+            .mark_circle(size=65)
+            .encode(
+                x="u:Q",
+                y="s_u:Q",
+                color=alt.Color("Subjek:N", scale=color_scale, legend=None),
+                opacity=alt.condition(hover, alt.value(1.0), alt.value(0.0)),
+            )
+        )
+
+        tooltip_fields = [alt.Tooltip("u:Q", title="Stimulasi (u)", format=".2f")] + [
+            alt.Tooltip(f"{col}:Q", title=col, format=".4f") for col in series_cols
+        ]
+        hover_rule = (
+            alt.Chart(df_rec)
+            .mark_rule(color="#64748b", strokeDash=[3, 3])
+            .encode(
+                x="u:Q",
+                opacity=alt.condition(hover, alt.value(0.8), alt.value(0.0)),
+                tooltip=tooltip_fields,
+            )
+            .add_params(hover)
+        )
+
+        chart_rec = (
+            (lines + end_dots + end_labels + hover_dots + hover_rule)
+            .properties(height=360, title="Karakteristik Rekrutmen Otot FES (Arahkan kursor untuk lihat angka titik)")
+        )
+        st.altair_chart(chart_rec, use_container_width=True)
+
+        # Ringkasan angka spesifik subjek terpilih di bawah grafik
+        u_active = next((u for u, s in zip(u_grid, s_selected) if s > 0.0), 1.0)
+        s_mid = s_selected[50]  # nilai pada u = 0.50
+        s_max = s_selected[-1]  # nilai pada u = 1.00
+        rm1, rm2, rm3 = st.columns(3)
+        rm1.metric("Ambang Aktif (s > 0)", f"u = {u_active:.2f}")
+        rm2.metric("Nilai di u = 0.50", f"{s_mid:.4f}")
+        rm3.metric("Maksimum di u = 1.00", f"{s_max:.4f}")
 
     with col_right:
         st.subheader("Struktur Model Muskuloskeletal")
