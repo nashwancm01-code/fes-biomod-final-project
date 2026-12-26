@@ -64,6 +64,7 @@ def cached_open_loop(
     duration_s: float,
     step_amp: float,
     matlab_compat: bool,
+    _cache_ver: int = 2,
 ) -> Dict:
     if mode == "Ramp":
         tr = run_open_loop_ramp(
@@ -122,6 +123,7 @@ def cached_closed_loop(
     duration_s: float,
     anti_windup: bool,
     matlab_compat: bool,
+    _cache_ver: int = 2,
 ) -> Dict:
     tr = run_closed_loop_pid(
         subject_id=subject_id,
@@ -499,14 +501,14 @@ with tab_3d:
             "hand_tip": [round(v, 4) for v in fk_manual["hand_tip"]],
             "palm_quad": [[round(v, 4) for v in pt] for pt in fk_manual["palm_quad"]],
         }]
-        html_3d = build_arm_3d_html(frames_3d, height_px=600, title="Kontrol Sendi Manual 7-DOF")
+        html_3d = build_arm_3d_html(frames_3d, height_px=580, title="Kontrol Sendi Manual 7-DOF")
     elif source_opt == "Closed-Loop PID":
         trace_src = st.session_state.get("last_closed_trace", cl_trace)
         frames_3d = _build_3d_frames(trace_src, include_target=True, step_stride=25, elbow_offset_deg=elbow_pose_deg)
-        html_3d = build_arm_3d_html(frames_3d, height_px=600, title=f"Animasi 3D Closed-Loop PID — Subjek {subject_id}")
+        html_3d = build_arm_3d_html(frames_3d, height_px=580, title=f"Animasi 3D Closed-Loop PID — Subjek {subject_id}")
     else:
         trace_src = st.session_state.get("last_open_trace", ol_trace)
         frames_3d = _build_3d_frames(trace_src, include_target=False, step_stride=30, elbow_offset_deg=elbow_pose_deg)
-        html_3d = build_arm_3d_html(frames_3d, height_px=600, title=f"Animasi 3D Open-Loop {ol_mode} — Subjek {subject_id}")
+        html_3d = build_arm_3d_html(frames_3d, height_px=580, title=f"Animasi 3D Open-Loop {ol_mode} — Subjek {subject_id}")
 
-    components.html(html_3d, height=615, scrolling=False)
+    components.html(html_3d, height=605, scrolling=False)
