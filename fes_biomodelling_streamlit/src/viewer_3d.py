@@ -20,7 +20,6 @@ def build_arm_3d_html(
     show_plots = len(frames_data) > 1
     body_height = height_px - 56
     layout_cols = "1.35fr 1fr" if show_plots else "1fr"
-    plots_display = "flex" if show_plots else "none"
 
     return f"""
 <!DOCTYPE html>
@@ -50,10 +49,12 @@ def build_arm_3d_html(
     display: grid;
     grid-template-columns: {layout_cols};
     height: {body_height}px;
+    min-height: 0;
+    overflow: hidden;
   }}
-  .canvas-box {{ position: relative; width: 100%; height: 100%; cursor: grab; overflow: hidden; }}
+  .canvas-box {{ position: relative; width: 100%; height: 100%; min-width: 0; min-height: 0; cursor: grab; overflow: hidden; }}
   .canvas-box:active {{ cursor: grabbing; }}
-  #armCanvas {{ width: 100%; height: 100%; display: block; }}
+  #armCanvas {{ position: absolute; inset: 0; width: 100%; height: 100%; display: block; }}
   .hud {{
     position: absolute; top: 10px; left: 10px; pointer-events: none;
     background: rgba(11, 19, 25, 0.86); border: 1px solid #293845; border-radius: 8px;
@@ -66,24 +67,29 @@ def build_arm_3d_html(
   }}
 
   .plots-col {{
-    display: {plots_display};
-    flex-direction: column;
+    display: { "grid" if show_plots else "none" };
+    grid-template-rows: repeat(3, minmax(0, 1fr));
     gap: 6px;
     padding: 8px;
     background: #0f1821;
     border-left: 1px solid #22303c;
     height: 100%;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
   }}
   .plot-card {{
-    flex: 1;
+    width: 100%;
+    height: 100%;
     min-height: 0;
     background: #13202b;
     border: 1px solid #22303c;
     border-radius: 8px;
     position: relative;
+    overflow: hidden;
     cursor: crosshair;
   }}
-  .plot-card canvas {{ width: 100%; height: 100%; display: block; }}
+  .plot-card canvas {{ position: absolute; inset: 0; width: 100%; height: 100%; display: block; }}
 </style>
 </head>
 <body>
